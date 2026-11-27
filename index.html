@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Claude Fable 5.2 - Retro Aerial Dogfight</title>
+    <title>Fly Your Plane</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <style>
         /* Reset and full-screen retro viewport setup */
@@ -254,6 +254,91 @@
             opacity: 1;
         }
 
+        /* Start Screen Overlay */
+        #start-screen {
+            position: absolute;
+            inset: 0;
+            z-index: 50;
+            background: rgba(20, 24, 36, 0.85);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #fff3e0;
+            text-align: center;
+            backdrop-filter: blur(4px);
+        }
+
+        .game-title {
+            font-size: 32px;
+            color: #ffd166;
+            margin-bottom: 8px;
+            letter-spacing: 2px;
+            text-shadow: 0 4px 0 rgba(0, 0, 0, 0.5);
+        }
+
+        .game-subtitle {
+            font-size: 16px;
+            color: #9ef01a;
+            margin-bottom: 40px;
+            letter-spacing: 4px;
+        }
+
+        #btn-start {
+            background: #ef4444;
+            color: white;
+            border: 4px solid #f87171;
+            padding: 16px 36px;
+            font-size: 24px;
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: bold;
+            border-radius: 8px;
+            cursor: pointer;
+            box-shadow: 0 6px 0 #991b1b, 0 10px 20px rgba(0, 0, 0, 0.5);
+            transition: transform 0.1s, box-shadow 0.1s;
+            pointer-events: auto;
+        }
+
+        #btn-start:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #991b1b, 0 5px 10px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Pause Screen Overlay */
+        #pause-screen {
+            position: absolute;
+            inset: 0;
+            z-index: 45;
+            background: rgba(20, 24, 36, 0.75);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #fff3e0;
+            text-align: center;
+            backdrop-filter: blur(4px);
+        }
+
+        #btn-resume {
+            background: #f59e0b;
+            color: #141824;
+            border: 4px solid #fbbf24;
+            padding: 16px 36px;
+            font-size: 24px;
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: bold;
+            border-radius: 8px;
+            cursor: pointer;
+            box-shadow: 0 6px 0 #b45309, 0 10px 20px rgba(0, 0, 0, 0.5);
+            transition: transform 0.1s, box-shadow 0.1s;
+            pointer-events: auto;
+        }
+
+        #btn-resume:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #b45309, 0 5px 10px rgba(0, 0, 0, 0.5);
+        }
+
         @media (max-width: 820px) {
             #desktop-legend {
                 display: none;
@@ -283,6 +368,7 @@
                 <div class="hud-pill" id="view-label">VIEW: CHASE</div>
             </div>
             <div class="controls-group">
+                <button class="hud-pill" id="btn-pause">PAUSE</button>
                 <button class="hud-pill" id="btn-view">VIEW [SPACE]</button>
                 <button class="hud-pill" id="btn-sound">SOUND: OFF</button>
             </div>
@@ -297,7 +383,8 @@
             <span>CLICK</span> MGN &nbsp;|&nbsp;
             <span>SHIFT/W</span> AFTERBURNER &nbsp;|&nbsp;
             <span>RIGHT CLICK</span> MISSILE &nbsp;|&nbsp;
-            <span>SPACE</span> CHANGE VIEW
+            <span>SPACE</span> CHANGE VIEW &nbsp;|&nbsp;
+            <span>P</span> PAUSE
         </div>
 
         <!-- Mobile / Touch Flight Controls -->
@@ -317,12 +404,25 @@
                 </div>
             </div>
         </div>
+
+        <!-- Start Screen -->
+        <div id="start-screen">
+            <h1 class="game-title">FLY YOUR PLANE</h1>
+            <p class="game-subtitle">RETRO AERIAL DOGFIGHT</p>
+            <button id="btn-start">ENTER ARENA</button>
+        </div>
+
+        <!-- Pause Screen -->
+        <div id="pause-screen">
+            <h1 class="game-title">PAUSED</h1>
+            <button id="btn-resume">RESUME</button>
+        </div>
     </div>
 
     <script>
         /**
          * ============================================================================
-         * CLAUDE FABLE 5.2 - RETRO PIXEL-DITHERED 3D AERIAL DOGFIGHT
+         * FLY YOUR PLANE - RETRO PIXEL-DITHERED 3D AERIAL DOGFIGHT
          * Single-file Three.js + Bayer Dithering Shader + Pixel Cockpit HUD + WebAudio
          * ============================================================================
          */
@@ -344,6 +444,8 @@
         const VIEW_MODES = ['CHASE', 'COCKPIT', 'TOP-DOWN'];
 
         const state = {
+            started: false,          // Controls whether the player has entered the arena
+            paused: false,           // Controls game pause state
             viewIndex: 0,            // 0 = CHASE, 1 = COCKPIT, 2 = TOP-DOWN
             score: 0,
             kills: 0,
@@ -385,7 +487,10 @@
         const viewLabelEl = document.getElementById('view-label');
         const btnView = document.getElementById('btn-view');
         const btnSound = document.getElementById('btn-sound');
+        const btnPause = document.getElementById('btn-pause');
         const toastBanner = document.getElementById('toast-banner');
+        const pauseScreen = document.getElementById('pause-screen');
+        const btnResume = document.getElementById('btn-resume');
 
         let toastTimeout = null;
         function showToast(msg, duration = 1400) {
@@ -1289,6 +1394,26 @@
             showToast(`CAMERA: ${modeName}`, 1000);
         }
 
+        function togglePause() {
+            if (!state.started) return;
+            state.paused = !state.paused;
+            
+            if (state.paused) {
+                pauseScreen.style.display = 'flex';
+                btnPause.textContent = 'RESUME';
+                btnPause.style.borderColor = '#ff9f1c';
+                btnPause.style.color = '#ff9f1c';
+                if (soundEngine.ctx && state.soundEnabled) soundEngine.ctx.suspend();
+            } else {
+                pauseScreen.style.display = 'none';
+                btnPause.textContent = 'PAUSE';
+                btnPause.style.borderColor = 'rgba(255, 214, 165, 0.45)';
+                btnPause.style.color = '#fff3e0';
+                if (soundEngine.ctx && state.soundEnabled) soundEngine.ctx.resume();
+                lastTime = performance.now(); // Prevent dt spike upon resuming
+            }
+        }
+
         function toggleSound() {
             state.soundEnabled = !state.soundEnabled;
             soundEngine.setEnabled(state.soundEnabled);
@@ -1301,6 +1426,16 @@
             cycleViewMode();
         });
 
+        btnPause.addEventListener('click', (e) => {
+            e.stopPropagation();
+            togglePause();
+        });
+        
+        btnResume.addEventListener('click', (e) => {
+            e.stopPropagation();
+            togglePause();
+        });
+
         btnSound.addEventListener('click', (e) => {
             e.stopPropagation();
             toggleSound();
@@ -1308,7 +1443,7 @@
 
         // Desktop Mouse Flight Steering & Weapons
         window.addEventListener('mousemove', (e) => {
-            if (state.isTouchDevice) return;
+            if (state.isTouchDevice || !state.started) return;
             state.mouseActive = true;
             const nx = (e.clientX / window.innerWidth) * 2 - 1;
             const ny = (e.clientY / window.innerHeight) * 2 - 1;
@@ -1318,6 +1453,7 @@
         });
 
         window.addEventListener('mousedown', (e) => {
+            if (!state.started) return;
             if (e.target.closest('button') || e.target.closest('#joystick-zone')) return;
             if (e.button === 0) {
                 state.firingMgn = true;
@@ -1338,6 +1474,7 @@
 
         // Keyboard Shortcuts
         window.addEventListener('keydown', (e) => {
+            if (!state.started) return;
             state.keys[e.code] = true;
             if (e.code === 'Space') {
                 e.preventDefault();
@@ -1346,6 +1483,8 @@
                 fireMissile();
             } else if (e.code === 'KeyM') {
                 toggleSound();
+            } else if (e.code === 'KeyP' || e.code === 'Escape') {
+                togglePause();
             }
         });
 
@@ -1362,6 +1501,7 @@
 
         joystickZone.addEventListener('touchstart', (e) => {
             e.preventDefault();
+            if (!state.started) return;
             const touch = e.changedTouches[0];
             joyTouchId = touch.identifier;
             joyCenter = { x: touch.clientX, y: touch.clientY };
@@ -1438,6 +1578,13 @@
             touchBoostBtn.classList.remove('active');
         });
 
+        // Start Game Button Action
+        document.getElementById('btn-start').addEventListener('click', () => {
+            state.started = true;
+            document.getElementById('start-screen').style.display = 'none';
+            showToast('SCRAMBLE! ENGAGE HOSTILE FIGHTERS', 2200);
+        });
+
         // --- SIMULATION UPDATE LOOP ---
         function updateSimulation(dt) {
             state.time += dt;
@@ -1453,7 +1600,15 @@
             if (state.keys['ArrowUp']) inputY = 1;
             if (state.keys['ArrowDown']) inputY = -1;
 
-            const boostHeld = state.afterburner || state.keys['ShiftLeft'] || state.keys['ShiftRight'] || state.keys['KeyW'];
+            let boostHeld = state.afterburner || state.keys['ShiftLeft'] || state.keys['ShiftRight'] || state.keys['KeyW'];
+
+            // Autopilot demo mode while on the Start Screen
+            if (!state.started) {
+                inputX = Math.sin(state.time * 0.45) * 0.6;
+                inputY = 0.15; // Gentle climb
+                boostHeld = false;
+            }
+
             const targetSpeed = boostHeld ? CONFIG.boostSpeed : CONFIG.baseSpeed;
             state.speed = THREE.MathUtils.lerp(state.speed, targetSpeed, dt * 3.2);
             state.throttle = THREE.MathUtils.clamp((state.speed - 35) / (CONFIG.boostSpeed - 35), 0.25, 1.0);
@@ -1972,10 +2127,14 @@
         function animate(now) {
             requestAnimationFrame(animate);
 
+            if (!lastTime) lastTime = now; // Initialize on first frame
+
             const dt = Math.min(0.05, (now - lastTime) / 1000 || 0.016);
             lastTime = now;
 
-            updateSimulation(dt);
+            if (!state.paused) {
+                updateSimulation(dt);
+            }
 
             // Pass 1: Render 3D world into low-res WebGLRenderTarget
             renderer.setRenderTarget(renderTarget);
@@ -1995,7 +2154,6 @@
             buildWorld();
             initPlayerAndEffects();
             initEnemies();
-            showToast('SCRAMBLE! ENGAGE HOSTILE FIGHTERS', 2200);
             requestAnimationFrame(animate);
         };
     </script>
